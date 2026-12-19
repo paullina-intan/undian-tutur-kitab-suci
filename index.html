@@ -118,7 +118,7 @@
       const left = document.createElement("div");
       left.textContent = p.nama;
       const sm = document.createElement("small");
-      sm.textContent = (p.lingkungan || "") + " · No. " + p.no;
+      sm.textContent = p.lingkungan || "";
       left.appendChild(sm);
       row.appendChild(left);
       if (p.sudah) { const b = document.createElement("span"); b.className = "badge"; b.textContent = "Sudah undi"; row.appendChild(b); }
@@ -132,7 +132,7 @@
   function pilih(p) {
     dipilih = p;
     $("namaPilih").textContent = p.nama;
-    $("lingPilih").textContent = (p.lingkungan || "") + " · No. " + p.no;
+    $("lingPilih").textContent = p.lingkungan || "";
     $("btnUndi").textContent = p.sudah ? "Lihat Hasil Undian Saya" : "Undi Sekarang";
     $("btnUndi").disabled = !p.sudah && !dibuka;
     $("spinner").classList.add("hidden");
