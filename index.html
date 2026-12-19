@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Undian Lomba Tutur Kitab Suci</title>
+<style>
+  :root { --bg:#faf6ef; --card:#fff; --ink:#2b2420; --muted:#7a6f66; --accent:#8c3b2a; --accent-2:#b9772e; --ok:#2f7d4f; --line:#e6dccd; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--ink); min-height:100vh; }
+  main { max-width: 520px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-family: Georgia, "Times New Roman", serif; font-size: 1.6rem; margin: 8px 0 4px; text-align:center; color:var(--accent); }
+  .sub { text-align:center; color:var(--muted); margin:0 0 20px; font-size:.95rem; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:18px; box-shadow:0 2px 10px rgba(80,50,20,.06); }
+  label { font-weight:600; display:block; margin-bottom:8px; }
+  input[type=search] { width:100%; padding:14px; font-size:1rem; border:1px solid var(--line); border-radius:12px; background:#fffdf9; }
+  .list { margin-top:10px; max-height:46vh; overflow:auto; border:1px solid var(--line); border-radius:12px; }
+  .item { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:12px 14px; border-bottom:1px solid var(--line); cursor:pointer; }
+  .item:last-child { border-bottom:0; }
+  .item:hover, .item:focus { background:#fbf1e2; outline:none; }
+  .item small { color:var(--muted); display:block; }
+  .badge { font-size:.75rem; background:#e7f3ec; color:var(--ok); padding:3px 8px; border-radius:99px; white-space:nowrap; }
+  button { font:inherit; cursor:pointer; border:0; border-radius:12px; padding:14px 18px; }
+  .primary { background:var(--accent); color:#fff; font-weight:700; width:100%; font-size:1.1rem; }
+  .primary:disabled { opacity:.5; cursor:not-allowed; }
+  .ghost { background:transparent; color:var(--accent); width:100%; margin-top:8px; }
+  .name { font-size:1.3rem; font-weight:700; text-align:center; margin:4px 0 2px; }
+  .ling { text-align:center; color:var(--muted); margin:0 0 18px; }
+  .msg { padding:12px 14px; border-radius:12px; margin-bottom:14px; font-size:.95rem; }
+  .msg.warn { background:#fff3d6; color:#7a5400; }
+  .msg.err { background:#fde5e1; color:#8a1f12; }
+  .spin { text-align:center; font-size:3rem; padding:26px 0; letter-spacing:.2em; color:var(--accent-2); }
+  .result .no { text-align:center; font-size:.9rem; color:var(--muted); text-transform:uppercase; letter-spacing:.12em; }
+  .result .big { text-align:center; font-size:4rem; font-weight:800; color:var(--accent); line-height:1.1; font-family:Georgia,serif; }
+  .result h2 { text-align:center; margin:8px 0 6px; font-size:1.3rem; }
+  .result .perikop { text-align:center; background:#fbf1e2; border-radius:12px; padding:12px; font-weight:600; }
+  .hint { text-align:center; color:var(--muted); font-size:.85rem; margin-top:14px; }
+  .hidden { display:none; }
+  .pop { animation: pop .5s ease; }
+  @keyframes pop { from { transform:scale(.85); opacity:0 } to { transform:scale(1); opacity:1 } }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="judul">Lomba Tutur Kitab Suci</h1>
+  <p class="sub">Undian cerita untuk peserta</p>
+
+  <div id="status"></div>
+
+  <!-- Langkah 1: pilih nama -->
+  <section id="stepPilih" class="card">
+    <label for="cari">Cari dan pilih nama Anda</label>
+    <input id="cari" type="search" placeholder="Ketik nama atau lingkungan…" autocomplete="off">
+    <div id="daftar" class="list" role="listbox"></div>
+  </section>
+
+  <!-- Langkah 2: konfirmasi + undi -->
+  <section id="stepUndi" class="card hidden">
+    <div class="name" id="namaPilih"></div>
+    <p class="ling" id="lingPilih"></p>
+    <div id="spinner" class="spin hidden" aria-live="polite">📖</div>
+    <button id="btnUndi" class="primary">Undi Sekarang</button>
+    <button id="btnBatal" class="ghost">← Bukan saya, pilih nama lain</button>
+    <p class="hint">Setiap peserta hanya bisa mengundi satu kali.</p>
+  </section>
+
+  <!-- Langkah 3: hasil -->
+  <section id="stepHasil" class="card result hidden">
+    <div class="no">Cerita Anda</div>
+    <div class="big pop" id="hNo"></div>
+    <h2 id="hJudul"></h2>
+    <div class="perikop" id="hPerikop"></div>
+    <p class="hint" id="hNama"></p>
+    <p class="hint">Silakan screenshot layar ini sebagai catatan. Panitia juga menyimpan hasilnya.</p>
+    <button id="btnSelesai" class="ghost">Selesai</button>
+  </section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script>
+(function () {
+  const cfg = window.APP_CONFIG;
+  document.getElementById("judul").textContent = cfg.JUDUL_ACARA;
+  document.title = "Undian – " + cfg.JUDUL_ACARA;
+
+  const $ = (id) => document.getElementById(id);
+  const sb = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
+  let peserta = [], dibuka = false, dipilih = null;
+
+  function setStatus(text, kind) {
+    const el = $("status");
+    el.innerHTML = "";
+    if (!text) return;
+    const d = document.createElement("div");
+    d.className = "msg " + (kind || "warn");
+    d.textContent = text;
+    el.appendChild(d);
+  }
+  function show(step) {
+    for (const id of ["stepPilih", "stepUndi", "stepHasil"]) $(id).classList.toggle("hidden", id !== step);
+  }
+
+  function renderDaftar() {
+    const q = $("cari").value.trim().toLowerCase();
+    const box = $("daftar");
+    box.innerHTML = "";
+    const hasil = peserta.filter(p => !q || p.nama.toLowerCase().includes(q) || (p.lingkungan || "").toLowerCase().includes(q)).slice(0, 80);
+    if (!hasil.length) {
+      const d = document.createElement("div");
+      d.className = "item"; d.style.cursor = "default";
+      d.textContent = "Nama tidak ditemukan.";
+      box.appendChild(d); return;
+    }
+    for (const p of hasil) {
+      const row = document.createElement("div");
+      row.className = "item"; row.tabIndex = 0; row.setAttribute("role", "option");
+      const left = document.createElement("div");
+      left.textContent = p.nama;
+      const sm = document.createElement("small");
+      sm.textContent = (p.lingkungan || "") + " · No. " + p.no;
+      left.appendChild(sm);
+      row.appendChild(left);
+      if (p.sudah) { const b = document.createElement("span"); b.className = "badge"; b.textContent = "Sudah undi"; row.appendChild(b); }
+      const pick = () => pilih(p);
+      row.addEventListener("click", pick);
+      row.addEventListener("keydown", e => { if (e.key === "Enter") pick(); });
+      box.appendChild(row);
+    }
+  }
+
+  function pilih(p) {
+    dipilih = p;
+    $("namaPilih").textContent = p.nama;
+    $("lingPilih").textContent = (p.lingkungan || "") + " · No. " + p.no;
+    $("btnUndi").textContent = p.sudah ? "Lihat Hasil Undian Saya" : "Undi Sekarang";
+    $("btnUndi").disabled = !p.sudah && !dibuka;
+    $("spinner").classList.add("hidden");
+    show("stepUndi");
+  }
+
+  function tampilHasil(h) {
+    $("hNo").textContent = h.materi_no;
+    $("hJudul").textContent = h.judul;
+    $("hPerikop").textContent = h.perikop ? "Perikop: " + h.perikop : "";
+    $("hNama").textContent = h.nama;
+    show("stepHasil");
+  }
+
+  async function undi() {
+    if (!dipilih) return;
+    const btn = $("btnUndi");
+    btn.disabled = true;
+    const sp = $("spinner");
+    sp.classList.remove("hidden");
+    const frames = ["📖", "📜", "✝️", "🕊️", "📿", "⭐"];
+    let i = 0;
+    const t = setInterval(() => { sp.textContent = frames[i++ % frames.length]; }, 120);
+    const mulai = Date.now();
+    const { data, error } = await sb.rpc("draw_story", { p_peserta_no: dipilih.no });
+    const sisa = Math.max(0, 1800 - (Date.now() - mulai)); // animasi minimal 1,8 detik
+    await new Promise(r => setTimeout(r, sisa));
+    clearInterval(t);
+    sp.classList.add("hidden");
+    if (error) {
+      const m = error.message || "";
+      let teks = "Terjadi kesalahan. Coba lagi atau hubungi panitia.";
+      if (m.includes("UNDIAN_DITUTUP")) teks = "Undian belum dibuka atau sudah ditutup oleh panitia.";
+      else if (m.includes("KUOTA_HABIS")) teks = "Semua cerita sudah terisi. Hubungi panitia.";
+      else if (m.includes("PESERTA_TIDAK_ADA")) teks = "Data peserta tidak ditemukan. Hubungi panitia.";
+      setStatus(teks, "err");
+      btn.disabled = false;
+      await muat();
+      return;
+    }
+    setStatus("");
+    dipilih.sudah = true;
+    tampilHasil(data);
+  }
+
+  async function muat() {
+    const [ps, pg] = await Promise.all([
+      sb.from("peserta_status").select("no,nama,lingkungan,sudah").order("no"),
+      sb.from("pengaturan").select("dibuka").eq("id", 1).maybeSingle()
+    ]);
+    if (ps.error) { setStatus("Gagal memuat daftar peserta: " + ps.error.message, "err"); return; }
+    peserta = ps.data || [];
+    dibuka = !!(pg.data && pg.data.dibuka);
+    if (!peserta.length) setStatus("Daftar peserta masih kosong. Panitia perlu melakukan sinkronisasi dari Google Sheet.", "warn");
+    else if (!dibuka) setStatus("Undian belum dibuka. Tunggu aba-aba dari panitia, lalu muat ulang halaman ini.", "warn");
+    else setStatus("");
+    renderDaftar();
+  }
+
+  $("cari").addEventListener("input", renderDaftar);
+  $("btnUndi").addEventListener("click", undi);
+  $("btnBatal").addEventListener("click", () => { dipilih = null; show("stepPilih"); });
+  $("btnSelesai").addEventListener("click", async () => { dipilih = null; $("cari").value = ""; show("stepPilih"); await muat(); });
+
+  muat();
+})();
+</script>
+</body>
+</html>

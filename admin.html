@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin – Undian Tutur Kitab Suci</title>
+<style>
+  :root { --bg:#f6f3ee; --card:#fff; --ink:#2b2420; --muted:#7a6f66; --accent:#8c3b2a; --ok:#2f7d4f; --line:#e6dccd; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--ink); }
+  main { max-width:1000px; margin:0 auto; padding:20px 16px 60px; }
+  h1 { font-family:Georgia,serif; color:var(--accent); margin:0 0 4px; }
+  h2 { margin:0 0 10px; font-size:1.1rem; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px; margin-bottom:16px; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  input { padding:10px 12px; border:1px solid var(--line); border-radius:10px; font:inherit; }
+  button { font:inherit; cursor:pointer; border:0; border-radius:10px; padding:10px 14px; background:var(--accent); color:#fff; font-weight:600; }
+  button.sec { background:#efe6d8; color:var(--ink); }
+  button.danger { background:#b3261e; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  table { width:100%; border-collapse:collapse; font-size:.92rem; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { background:#faf5ec; position:sticky; top:0; }
+  .scroll { max-height:55vh; overflow:auto; border:1px solid var(--line); border-radius:10px; }
+  .muted { color:var(--muted); }
+  .pill { padding:3px 10px; border-radius:99px; font-size:.8rem; font-weight:700; }
+  .pill.on { background:#e7f3ec; color:var(--ok); }
+  .pill.off { background:#fde5e1; color:#8a1f12; }
+  .log { white-space:pre-wrap; font-size:.9rem; margin-top:10px; }
+  .hidden { display:none; }
+  .stats { display:flex; gap:12px; flex-wrap:wrap; }
+  .stat { background:#faf5ec; border-radius:10px; padding:10px 14px; min-width:130px; }
+  .stat b { display:block; font-size:1.4rem; }
+  .full { color:#b3261e; font-weight:700; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Panel Panitia</h1>
+  <p class="muted" id="subJudul"></p>
+
+  <!-- Login -->
+  <section id="login" class="card">
+    <h2>Masuk</h2>
+    <div class="row">
+      <input id="email" type="email" placeholder="Email panitia" autocomplete="username">
+      <input id="pass" type="password" placeholder="Kata sandi" autocomplete="current-password">
+      <button id="btnLogin">Masuk</button>
+    </div>
+    <div class="log" id="loginMsg"></div>
+  </section>
+
+  <!-- Panel -->
+  <div id="panel" class="hidden">
+    <section class="card">
+      <div class="row" style="justify-content:space-between">
+        <h2 style="margin:0">Kontrol undian</h2>
+        <button class="sec" id="btnKeluar">Keluar</button>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <span>Status: <span id="statusPill" class="pill off">DITUTUP</span></span>
+        <button id="btnToggle">Buka undian</button>
+        <button class="sec" id="btnSync">⟳ Sinkronkan dari Google Sheet</button>
+        <button class="sec" id="btnRefresh">Muat ulang data</button>
+        <button class="sec" id="btnCsv">Unduh hasil (CSV)</button>
+      </div>
+      <div class="log" id="log"></div>
+    </section>
+
+    <section class="card">
+      <h2>Ringkasan</h2>
+      <div class="stats">
+        <div class="stat"><span class="muted">Peserta</span><b id="sPeserta">0</b></div>
+        <div class="stat"><span class="muted">Sudah mengundi</span><b id="sSudah">0</b></div>
+        <div class="stat"><span class="muted">Total kuota cerita</span><b id="sKuota">0</b></div>
+        <div class="stat"><span class="muted">Sisa kuota</span><b id="sSisa">0</b></div>
+      </div>
+      <div class="log" id="warnKuota"></div>
+    </section>
+
+    <section class="card">
+      <h2>Hasil undian</h2>
+      <div class="scroll"><table>
+        <thead><tr><th>Waktu</th><th>No</th><th>Peserta</th><th>Lingkungan</th><th>Cerita</th><th>Perikop</th><th></th></tr></thead>
+        <tbody id="tbHasil"></tbody>
+      </table></div>
+    </section>
+
+    <section class="card">
+      <h2>Kuota per cerita</h2>
+      <div class="scroll"><table>
+        <thead><tr><th>No</th><th>Judul</th><th>Perikop</th><th>Kuota</th><th>Terpakai</th><th>Sisa</th></tr></thead>
+        <tbody id="tbMateri"></tbody>
+      </table></div>
+    </section>
+
+    <section class="card">
+      <h2>Belum mengundi</h2>
+      <div id="belum" class="muted"></div>
+    </section>
+  </div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script src="sheet.js"></script>
+<script>
+(function () {
+  const cfg = window.APP_CONFIG;
+  const $ = (id) => document.getElementById(id);
+  const sb = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
+  $("subJudul").textContent = cfg.JUDUL_ACARA;
+  let state = { peserta: [], materi: [], undian: [], dibuka: false };
+
+  const log = (t) => { $("log").textContent = t; };
+  function td(tr, text) { const c = document.createElement("td"); c.textContent = text == null ? "" : text; tr.appendChild(c); return c; }
+
+  async function masuk() {
+    $("loginMsg").textContent = "Masuk…";
+    const { error } = await sb.auth.signInWithPassword({ email: $("email").value.trim(), password: $("pass").value });
+    if (error) { $("loginMsg").textContent = "Gagal masuk: " + error.message; return; }
+    $("loginMsg").textContent = "";
+    await tampilPanel();
+  }
+
+  async function tampilPanel() {
+    const { data } = await sb.auth.getSession();
+    const ok = !!data.session;
+    $("login").classList.toggle("hidden", ok);
+    $("panel").classList.toggle("hidden", !ok);
+    if (ok) await muat();
+  }
+
+  async function muat() {
+    const [p, m, u, s] = await Promise.all([
+      sb.from("peserta").select("*").order("no"),
+      sb.from("materi").select("*").order("no"),
+      sb.from("undian").select("*").order("waktu", { ascending: false }),
+      sb.from("pengaturan").select("dibuka").eq("id", 1).maybeSingle()
+    ]);
+    const err = p.error || m.error || u.error || s.error;
+    if (err) { log("Gagal memuat data: " + err.message); return; }
+    state = { peserta: p.data, materi: m.data, undian: u.data, dibuka: !!(s.data && s.data.dibuka) };
+    render();
+  }
+
+  function render() {
+    const { peserta, materi, undian, dibuka } = state;
+    const pMap = new Map(peserta.map(x => [x.no, x]));
+    const mMap = new Map(materi.map(x => [x.no, x]));
+    const pakai = new Map();
+    undian.forEach(x => pakai.set(x.materi_no, (pakai.get(x.materi_no) || 0) + 1));
+
+    $("statusPill").textContent = dibuka ? "DIBUKA" : "DITUTUP";
+    $("statusPill").className = "pill " + (dibuka ? "on" : "off");
+    $("btnToggle").textContent = dibuka ? "Tutup undian" : "Buka undian";
+
+    const totalKuota = materi.reduce((a, x) => a + x.kuota, 0);
+    $("sPeserta").textContent = peserta.length;
+    $("sSudah").textContent = undian.length;
+    $("sKuota").textContent = totalKuota;
+    $("sSisa").textContent = totalKuota - undian.length;
+    $("warnKuota").textContent = totalKuota < peserta.length
+      ? "⚠️ Total kuota (" + totalKuota + ") lebih kecil dari jumlah peserta (" + peserta.length + "). Sebagian peserta tidak akan kebagian cerita. Periksa kolom JUMLAH PESERTA di Sheet."
+      : "";
+
+    const tb = $("tbHasil"); tb.innerHTML = "";
+    for (const u of undian) {
+      const p = pMap.get(u.peserta_no) || {}, m = mMap.get(u.materi_no) || {};
+      const tr = document.createElement("tr");
+      td(tr, new Date(u.waktu).toLocaleString("id-ID"));
+      td(tr, u.peserta_no); td(tr, p.nama); td(tr, p.lingkungan);
+      td(tr, u.materi_no + ". " + (m.judul || "")); td(tr, m.perikop);
+      const c = document.createElement("td");
+      const b = document.createElement("button");
+      b.className = "sec"; b.textContent = "Reset";
+      b.title = "Hapus hasil undian peserta ini agar bisa mengundi ulang";
+      b.addEventListener("click", () => resetUndian(u, p));
+      c.appendChild(b); tr.appendChild(c);
+      tb.appendChild(tr);
+    }
+
+    const tm = $("tbMateri"); tm.innerHTML = "";
+    for (const m of materi) {
+      const t = pakai.get(m.no) || 0, tr = document.createElement("tr");
+      td(tr, m.no); td(tr, m.judul); td(tr, m.perikop); td(tr, m.kuota); td(tr, t);
+      const sisa = m.kuota - t; const c = td(tr, sisa); if (sisa <= 0) c.className = "full";
+      tm.appendChild(tr);
+    }
+
+    const sudah = new Set(undian.map(x => x.peserta_no));
+    const belum = peserta.filter(x => !sudah.has(x.no)).map(x => x.nama + (x.lingkungan ? " (" + x.lingkungan + ")" : ""));
+    $("belum").textContent = belum.length ? belum.join(" · ") : "Semua peserta sudah mengundi.";
+  }
+
+  async function resetUndian(u, p) {
+    if (!confirm("Hapus hasil undian untuk " + (p.nama || ("peserta " + u.peserta_no)) + "? Peserta ini dapat mengundi ulang.")) return;
+    const { error } = await sb.from("undian").delete().eq("id", u.id);
+    if (error) { log("Gagal reset: " + error.message); return; }
+    log("Hasil undian " + (p.nama || "") + " dihapus."); await muat();
+  }
+
+  async function toggle() {
+    const { error } = await sb.from("pengaturan").update({ dibuka: !state.dibuka }).eq("id", 1);
+    if (error) { log("Gagal mengubah status: " + error.message); return; }
+    await muat();
+  }
+
+  async function sinkron() {
+    $("btnSync").disabled = true; log("Membaca Google Sheet…");
+    try {
+      const [materi, peserta] = await Promise.all([SheetReader.loadMateri(), SheetReader.loadPeserta()]);
+      if (!materi.length || !peserta.length) throw new Error("Sheet terbaca kosong. Pastikan nama tab MATERI dan PESERTA benar dan Sheet dibagikan 'Siapa saja yang memiliki link'.");
+      const a = await sb.from("materi").upsert(materi, { onConflict: "no" });
+      if (a.error) throw a.error;
+      const b = await sb.from("peserta").upsert(peserta, { onConflict: "no" });
+      if (b.error) throw b.error;
+      log("Sinkron berhasil: " + materi.length + " cerita dan " + peserta.length + " peserta diperbarui. (Baris yang dihapus dari Sheet tidak otomatis dihapus di database.)");
+      await muat();
+    } catch (e) { log("Gagal sinkron: " + (e.message || e)); }
+    $("btnSync").disabled = false;
+  }
+
+  function unduhCsv() {
+    const pMap = new Map(state.peserta.map(x => [x.no, x])), mMap = new Map(state.materi.map(x => [x.no, x]));
+    const esc = (v) => '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"';
+    const lines = [["Waktu", "No Peserta", "Nama", "Lingkungan", "No Cerita", "Judul", "Perikop"].map(esc).join(",")];
+    for (const u of [...state.undian].reverse()) {
+      const p = pMap.get(u.peserta_no) || {}, m = mMap.get(u.materi_no) || {};
+      lines.push([u.waktu, u.peserta_no, p.nama, p.lingkungan, u.materi_no, m.judul, m.perikop].map(esc).join(","));
+    }
+    const blob = new Blob(["\ufeff" + lines.join("\n")], { type: "text/csv;charset=utf-8" });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "hasil-undian.csv"; a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  $("btnLogin").addEventListener("click", masuk);
+  $("pass").addEventListener("keydown", e => { if (e.key === "Enter") masuk(); });
+  $("btnKeluar").addEventListener("click", async () => { await sb.auth.signOut(); await tampilPanel(); });
+  $("btnToggle").addEventListener("click", toggle);
+  $("btnSync").addEventListener("click", sinkron);
+  $("btnRefresh").addEventListener("click", muat);
+  $("btnCsv").addEventListener("click", unduhCsv);
+
+  tampilPanel();
+})();
+</script>
+</body>
+</html>
