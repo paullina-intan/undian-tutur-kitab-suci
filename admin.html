@@ -215,7 +215,36 @@
       if (a.error) throw a.error;
       const b = await sb.from("peserta").upsert(peserta, { onConflict: "no" });
       if (b.error) throw b.error;
-      log("Sinkron berhasil: " + materi.length + " cerita dan " + peserta.length + " peserta diperbarui. (Baris yang dihapus dari Sheet tidak otomatis dihapus di database.)");
+
+      // Cari data yang sudah tidak ada di Sheet lalu hapus (dengan konfirmasi).
+      const [ep, em, eu] = await Promise.all([
+        sb.from("peserta").select("no,nama"),
+        sb.from("materi").select("no,judul"),
+        sb.from("undian").select("peserta_no,materi_no")
+      ]);
+      const e2 = ep.error || em.error || eu.error;
+      if (e2) throw e2;
+      const noP = new Set(peserta.map(x => x.no)), noM = new Set(materi.map(x => x.no));
+      const hapusP = ep.data.filter(x => !noP.has(x.no));
+      const hapusM = em.data.filter(x => !noM.has(x.no));
+      const sudahUndi = new Set(eu.data.map(x => x.peserta_no));
+      const dipakaiM = new Set(eu.data.map(x => x.materi_no));
+
+      let catatan = "";
+      if (hapusP.length || hapusM.length) {
+        let tanya = "Data berikut sudah tidak ada di Google Sheet dan akan DIHAPUS dari aplikasi:\n";
+        if (hapusP.length) tanya += "\nPeserta (" + hapusP.length + "):\n" + hapusP.map(x => "- " + x.nama + (sudahUndi.has(x.no) ? "  [SUDAH MENGUNDI, hasilnya ikut terhapus]" : "")).join("\n");
+        if (hapusM.length) tanya += "\n\nCerita (" + hapusM.length + "):\n" + hapusM.map(x => "- " + x.no + ". " + x.judul + (dipakaiM.has(x.no) ? "  [SUDAH DIUNDI PESERTA, hasilnya ikut terhapus]" : "")).join("\n");
+        tanya += "\n\nLanjutkan menghapus?";
+        if (confirm(tanya)) {
+          if (hapusP.length) { const d = await sb.from("peserta").delete().in("no", hapusP.map(x => x.no)); if (d.error) throw d.error; }
+          if (hapusM.length) { const d = await sb.from("materi").delete().in("no", hapusM.map(x => x.no)); if (d.error) throw d.error; }
+          catatan = " Dihapus: " + hapusP.length + " peserta, " + hapusM.length + " cerita.";
+        } else {
+          catatan = " Penghapusan dibatalkan, " + hapusP.length + " peserta dan " + hapusM.length + " cerita lama masih ada.";
+        }
+      }
+      log("Sinkron berhasil: " + materi.length + " cerita dan " + peserta.length + " peserta sesuai Sheet." + catatan);
       await muat();
     } catch (e) { log("Gagal sinkron: " + (e.message || e)); }
     $("btnSync").disabled = false;
